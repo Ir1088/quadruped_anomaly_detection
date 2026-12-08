@@ -58,6 +58,8 @@ LAUNCH_PID=$!
 cleanup() {
   kill -TERM -- -"${LAUNCH_PID}" 2>/dev/null || kill -TERM "${LAUNCH_PID}" 2>/dev/null || true
   wait "${LAUNCH_PID}" 2>/dev/null || true
+  pkill -f '[q]uadruped_onboard/lib/quadruped_onboard' 2>/dev/null || true
+  rm -f "${LOG_FILE}"
 }
 trap cleanup EXIT
 

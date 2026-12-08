@@ -147,6 +147,35 @@ def test_causal_window_mask_gap_reset_and_placeholder() -> None:
     assert snap_gap.valid_steps == 1
 
 
+def test_async_frozen_channel_is_masked_out() -> None:
+    """When joints freeze (last_true_update_stamp stops advancing) while IMU stays fresh,
+    joints features must be masked False while IMU features stay True."""
+    buf = CausalWindowBuffer(window_length=5, stale_timeout_sec=0.25, gap_reset_sec=1.0)
+    s = TelemetrySample(
+        eval_time_sec=200.50,
+        cmd_time_sec=200.50,
+        cmd_valid=True,
+        target_position_rad=np.zeros(8, dtype=np.float32),
+        joints_time_sec=200.00,  # frozen 0.50 s ago (> 0.25 s)
+        joints_valid=True,
+        position_rad=np.ones(8, dtype=np.float32),
+        velocity_rad_s=np.zeros(8, dtype=np.float32),
+        feedback_current_a=np.full(8, 2.0, dtype=np.float32),
+        imu_time_sec=200.50,     # fresh
+        imu_valid=True,
+        roll_rad=0.05,
+        pitch_rad=0.02,
+        gyro_rad_s=np.array([0.0, 0.0, 0.1], dtype=np.float32),
+        accel_m_s2=np.array([0.0, 0.0, 9.81], dtype=np.float32),
+    )
+    snap = buf.push(s)
+    assert snap.is_stale is False
+    # Actual joint positions (12..20) & tracking errors (20..28) must be masked False
+    assert not np.any(snap.mask[-1, 12:44])
+    # IMU channels (44..53) must remain masked True
+    assert np.all(snap.mask[-1, 44:53])
+
+
 def test_offline_train_and_detect_variable_condition_faults(tmp_path: Path) -> None:
     normal_trials = [
         generate_mock_trial(tmp_path, 'n_trot_0kg', duration_sec=15.0, gait='trot', payload_kg=0.0, seed=1),

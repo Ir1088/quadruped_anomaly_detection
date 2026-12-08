@@ -152,11 +152,16 @@ class NumpyAnomalyModel(BaseAnomalyModel):
         self.threshold = float(threshold_override) if threshold_override is not None else float(data['threshold'])
         self.expected_window_length = int(data['window_length']) if 'window_length' in data else 50
         self.expected_num_features = int(data['num_features']) if 'num_features' in data else NUM_FEATURES
+        self.expected_sample_rate_hz: Optional[float] = (
+            float(data['sample_rate_hz']) if 'sample_rate_hz' in data else None
+        )
 
         meta_path = self.artifact_path.with_suffix('.json')
         meta: Dict[str, Any] = {}
         if meta_path.exists():
             meta = json.loads(meta_path.read_text(encoding='utf-8'))
+            if self.expected_sample_rate_hz is None and 'sample_rate_hz' in meta:
+                self.expected_sample_rate_hz = float(meta['sample_rate_hz'])
 
         self.name = str(meta.get('model_name', 'numpy_pca_mahalanobis'))
         self.version = str(meta.get('model_version', '1.0.0'))

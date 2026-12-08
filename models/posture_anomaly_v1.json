@@ -1,8 +1,9 @@
 {
   "model_name": "posture_pca_mahal",
   "model_version": "1.0.0",
-  "trained_at_utc": "2026-12-04T12:52:16.300251+00:00",
+  "trained_at_utc": "2026-12-08T07:46:37.999862+00:00",
   "window_length": 50,
+  "sample_rate_hz": 50.0,
   "num_input_channels": 54,
   "input_feature_names": [
     "cmd_vx",

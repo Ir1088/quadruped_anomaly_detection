@@ -21,6 +21,24 @@ TRIAL_ID="sim_sample_bag"
 TRIAL_DIR="${WS_ROOT}/bags/${TRIAL_ID}"
 rm -rf "${TRIAL_DIR}"
 
+BRINGUP_PID=""
+REPLAY_PID=""
+stop_launch_tree() {
+  local pid="$1"
+  if [[ -n "${pid}" ]]; then
+    kill -TERM -- -"${pid}" 2>/dev/null || kill -TERM "${pid}" 2>/dev/null || true
+    wait "${pid}" 2>/dev/null || true
+  fi
+}
+
+cleanup() {
+  stop_launch_tree "${REPLAY_PID}"
+  stop_launch_tree "${BRINGUP_PID}"
+  pkill -f '[q]uadruped_onboard/lib/quadruped_onboard' 2>/dev/null || true
+  rm -f "${WS_ROOT}/bags/e2e_bringup.log" "${WS_ROOT}/bags/e2e_replay.log"
+}
+trap cleanup EXIT
+
 echo "[1/5] Starting onboard_bringup.launch.py (mock + placeholder + auto_record, lidar=false)..."
 setsid ros2 launch quadruped_onboard onboard_bringup.launch.py \
   source_mode:=mock \
@@ -34,12 +52,6 @@ setsid ros2 launch quadruped_onboard onboard_bringup.launch.py \
   mock_payload_kg:=2.0 \
   >"${WS_ROOT}/bags/e2e_bringup.log" 2>&1 &
 BRINGUP_PID=$!
-
-cleanup() {
-  kill -TERM -- -"${BRINGUP_PID}" 2>/dev/null || kill -TERM "${BRINGUP_PID}" 2>/dev/null || true
-  wait "${BRINGUP_PID}" 2>/dev/null || true
-}
-trap cleanup EXIT
 
 sleep 4
 
@@ -70,10 +82,11 @@ echo "${STATUS_OUT}" | grep -q "connected: true"
 timeout 10 ros2 service call /trial_logger/stop quadruped_telemetry_msgs/srv/StopTrial "{note: 'e2e_verified'}" >/dev/null
 sleep 1.0
 
-# Shut down live acquisition
-kill -TERM "${BRINGUP_PID}" 2>/dev/null || true
-wait "${BRINGUP_PID}" 2>/dev/null || true
-trap - EXIT
+# Shut down live acquisition cleanly
+stop_launch_tree "${BRINGUP_PID}"
+BRINGUP_PID=""
+pkill -f '[q]uadruped_onboard/lib/quadruped_onboard' 2>/dev/null || true
+sleep 0.5
 
 echo "      Checking recorded trial files in ${TRIAL_DIR}..."
 test -f "${TRIAL_DIR}/trial_manifest.json"
@@ -84,7 +97,7 @@ grep -q "disturbance_on" "${TRIAL_DIR}/trial_manifest.json"
 ros2 bag info "${TRIAL_DIR}/rosbag2" | grep -E "Duration|Messages|/robot/command|/robot/joints|/robot/imu|/experiment/event" || true
 
 echo "[5/5] Replaying recorded rosbag2 through the SAME inference_node (no live acquisition)..."
-ros2 launch quadruped_onboard replay_inference.launch.py \
+setsid ros2 launch quadruped_onboard replay_inference.launch.py \
   bag_path:="${TRIAL_DIR}/rosbag2" \
   model_type:=placeholder \
   window_length:=20 \
@@ -97,8 +110,8 @@ echo "${REPLAY_DIAG}" | grep -E "model_state|alarm_active|valid_steps|window_len
 echo "${REPLAY_DIAG}" | grep -q "model_state: UNLOADED"
 echo "${REPLAY_DIAG}" | grep -q "alarm_active: false"
 
-kill -TERM "${REPLAY_PID}" 2>/dev/null || true
-wait "${REPLAY_PID}" 2>/dev/null || true
+stop_launch_tree "${REPLAY_PID}"
+REPLAY_PID=""
 
 echo
 echo "=== ALL ROS 2 END-TO-END ACCEPTANCE CHECKS PASSED! ==="

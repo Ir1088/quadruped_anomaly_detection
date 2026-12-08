@@ -110,6 +110,20 @@ class InferenceNode(Node):
         self.diag_pub = self.create_publisher(AnomalyDiagnosis, out_topic, 20)
 
         self.create_timer(1.0 / eval_rate_hz, self._on_eval_timer)
+
+        # Guardrails: warn loudly if online window_length or eval_rate_hz mismatches trained model
+        exp_L = getattr(self.model, 'expected_window_length', None)
+        if exp_L is not None and int(exp_L) != window_length:
+            self.get_logger().warn(
+                f'Window length mismatch! Model expects L={exp_L}, but inference_node has window_length={window_length}.'
+            )
+        exp_hz = getattr(self.model, 'expected_sample_rate_hz', None)
+        if exp_hz is not None and exp_hz > 0.0 and abs(eval_rate_hz - exp_hz) / exp_hz > 0.10:
+            self.get_logger().warn(
+                f'Sample rate mismatch! Model was trained at {exp_hz:.1f} Hz, but inference_node runs at '
+                f'{eval_rate_hz:.1f} Hz. Align eval_rate_hz to avoid temporal feature scale drift!'
+            )
+
         self.get_logger().info(
             f'inference_node ready (model_type={self.model_type}, model={self.model.name}@{self.model.version}, '
             f'L={window_length}, eval_rate={eval_rate_hz:.1f} Hz)'
@@ -121,20 +135,40 @@ class InferenceNode(Node):
             return _stamp_to_sec(self.get_clock().now().to_msg())
         return t
 
+    def _channel_fresh_time_sec(
+        self,
+        header_stamp: RosTime,
+        last_true_update_stamp: RosTime,
+        is_new_frame: bool,
+    ) -> float:
+        """Prefer last_true_update_stamp so frozen async channels (is_new_frame=False) age out properly."""
+        true_t = _stamp_to_sec(last_true_update_stamp)
+        if true_t > 0.0:
+            return true_t
+        if not is_new_frame:
+            return 0.0
+        return self._msg_time_sec(header_stamp)
+
     def _on_cmd(self, msg: RobotCommand) -> None:
         self._has_any_msg = True
         self._latest_cmd = msg
-        self._latest_cmd_time_sec = self._msg_time_sec(msg.header.stamp)
+        self._latest_cmd_time_sec = self._channel_fresh_time_sec(
+            msg.header.stamp, msg.last_true_update_stamp, bool(msg.is_new_frame)
+        )
 
     def _on_joints(self, msg: RobotJoints) -> None:
         self._has_any_msg = True
         self._latest_joints = msg
-        self._latest_joints_time_sec = self._msg_time_sec(msg.header.stamp)
+        self._latest_joints_time_sec = self._channel_fresh_time_sec(
+            msg.header.stamp, msg.last_true_update_stamp, bool(msg.is_new_frame)
+        )
 
     def _on_imu(self, msg: RobotImu) -> None:
         self._has_any_msg = True
         self._latest_imu = msg
-        self._latest_imu_time_sec = self._msg_time_sec(msg.header.stamp)
+        self._latest_imu_time_sec = self._channel_fresh_time_sec(
+            msg.header.stamp, msg.last_true_update_stamp, bool(msg.is_new_frame)
+        )
 
     def _current_eval_stamp(self) -> tuple[RosTime, float]:
         now_msg = self.get_clock().now().to_msg()

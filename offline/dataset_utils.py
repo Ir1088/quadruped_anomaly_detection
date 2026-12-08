@@ -80,7 +80,7 @@ def _repack_from_jsonl(jsonl_path: Path, stale_timeout_sec: float = 0.25) -> Tup
             t = float(rec.get('stamp_sec', 0.0))
             sample = TelemetrySample(eval_time_sec=t)
             if latest_cmd is not None:
-                sample.cmd_time_sec = float(latest_cmd.get('stamp_sec', t))
+                sample.cmd_time_sec = float(latest_cmd.get('last_true_update_sec', latest_cmd.get('stamp_sec', t)))
                 sample.cmd_valid = bool(latest_cmd.get('data_valid', True))
                 sample.cmd_mode = float(latest_cmd.get('mode', 0))
                 sample.cmd_vx = float(latest_cmd.get('cmd_vx', 0.0))
@@ -88,14 +88,14 @@ def _repack_from_jsonl(jsonl_path: Path, stale_timeout_sec: float = 0.25) -> Tup
                 sample.cmd_wz = float(latest_cmd.get('cmd_wz', 0.0))
                 sample.target_position_rad = np.asarray(latest_cmd.get('target_position_rad', [0.0] * 8), dtype=np.float32)
             if latest_joints is not None:
-                sample.joints_time_sec = float(latest_joints.get('stamp_sec', t))
+                sample.joints_time_sec = float(latest_joints.get('last_true_update_sec', latest_joints.get('stamp_sec', t)))
                 sample.joints_valid = bool(latest_joints.get('data_valid', True))
                 sample.joint_valid_mask = np.asarray(latest_joints.get('joint_valid', [True] * 8), dtype=bool)
                 sample.position_rad = np.asarray(latest_joints.get('position_rad', [0.0] * 8), dtype=np.float32)
                 sample.velocity_rad_s = np.asarray(latest_joints.get('velocity_rad_s', [0.0] * 8), dtype=np.float32)
                 sample.feedback_current_a = np.asarray(latest_joints.get('feedback_current_a', [0.0] * 8), dtype=np.float32)
             if latest_imu is not None:
-                sample.imu_time_sec = float(latest_imu.get('stamp_sec', t))
+                sample.imu_time_sec = float(latest_imu.get('last_true_update_sec', latest_imu.get('stamp_sec', t)))
                 sample.imu_valid = bool(latest_imu.get('data_valid', True))
                 sample.roll_rad = float(latest_imu.get('roll_rad', 0.0))
                 sample.pitch_rad = float(latest_imu.get('pitch_rad', 0.0))

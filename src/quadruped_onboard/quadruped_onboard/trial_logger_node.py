@@ -374,16 +374,27 @@ class TrialLoggerNode(Node):
         resp.message = msg
         return resp
 
+    @staticmethod
+    def _channel_fresh_time(header_stamp: RosTime, last_true_update_stamp: RosTime, is_new_frame: bool) -> float:
+        true_t = _ros_time_to_sec(last_true_update_stamp)
+        if true_t > 0.0:
+            return true_t
+        if not is_new_frame:
+            return 0.0
+        return _ros_time_to_sec(header_stamp)
+
     def _on_cmd(self, msg: RobotCommand) -> None:
         t = _ros_time_to_sec(msg.header.stamp)
+        fresh_t = self._channel_fresh_time(msg.header.stamp, msg.last_true_update_stamp, bool(msg.is_new_frame))
         self._latest_cmd = msg
-        self._latest_cmd_sec = t
+        self._latest_cmd_sec = fresh_t
         self._last_mcu_stamp_us = int(msg.mcu_stamp_us)
         self._last_frame_seq = int(msg.frame_seq)
         if self._active:
             self._clock_sources['/robot/command'] = msg.clock_source
             self._append_jsonl('/robot/command', {
                 'stamp_sec': t,
+                'last_true_update_sec': fresh_t,
                 'mcu_stamp_us': int(msg.mcu_stamp_us),
                 'frame_seq': int(msg.frame_seq),
                 'clock_source': msg.clock_source,
@@ -399,14 +410,16 @@ class TrialLoggerNode(Node):
 
     def _on_joints(self, msg: RobotJoints) -> None:
         t = _ros_time_to_sec(msg.header.stamp)
+        fresh_t = self._channel_fresh_time(msg.header.stamp, msg.last_true_update_stamp, bool(msg.is_new_frame))
         self._latest_joints = msg
-        self._latest_joints_sec = t
+        self._latest_joints_sec = fresh_t
         self._last_mcu_stamp_us = int(msg.mcu_stamp_us)
         self._last_frame_seq = int(msg.frame_seq)
         if self._active:
             self._clock_sources['/robot/joints'] = msg.clock_source
             self._append_jsonl('/robot/joints', {
                 'stamp_sec': t,
+                'last_true_update_sec': fresh_t,
                 'mcu_stamp_us': int(msg.mcu_stamp_us),
                 'frame_seq': int(msg.frame_seq),
                 'clock_source': msg.clock_source,
@@ -421,12 +434,14 @@ class TrialLoggerNode(Node):
 
     def _on_imu(self, msg: RobotImu) -> None:
         t = _ros_time_to_sec(msg.header.stamp)
+        fresh_t = self._channel_fresh_time(msg.header.stamp, msg.last_true_update_stamp, bool(msg.is_new_frame))
         self._latest_imu = msg
-        self._latest_imu_sec = t
+        self._latest_imu_sec = fresh_t
         if self._active:
             self._clock_sources['/robot/imu'] = msg.clock_source
             self._append_jsonl('/robot/imu', {
                 'stamp_sec': t,
+                'last_true_update_sec': fresh_t,
                 'mcu_stamp_us': int(msg.mcu_stamp_us),
                 'frame_seq': int(msg.frame_seq),
                 'clock_source': msg.clock_source,

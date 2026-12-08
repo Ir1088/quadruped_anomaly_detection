@@ -24,16 +24,21 @@ quadruped_anomaly_detection/
 │           ├── onboard_bringup.launch.py     # 一键启动采集、可选雷达、录制与推理
 │           └── replay_inference.launch.py    # 离线 rosbag2 驱动同一个 inference_node
 ├── offline/
+│   ├── requirements.txt            # 开发机离线训练与出图依赖（无需 ROS 2）
 │   ├── dataset_utils.py            # 试次日志读取、事件区间打标与变工况模拟数据生成
 │   ├── train_anomaly_model.py      # 多工况离线训练脚本，导出 .npz + .json 模型产物
-│   └── evaluate_offline.py         # 离线回放指标评测（AUROC / F1 / 误报率 / 检测延迟）
+│   └── evaluate_offline.py         # 离线回放指标评测（AUROC / F1 / 延迟）与可选 PNG 出图
 ├── scripts/
-│   ├── build.sh                    # 一键编译 ROS 2 工作区
+│   ├── build.sh                    # 一键编译 ROS 2 工作区（自动隔离用户目录 setuptools）
 │   ├── live_monitor.py             # 终端实时看板（频率、丢帧、8关节、IMU、推理状态）
 │   ├── record_trial.sh             # 启动/停止单试次录制
-│   └── tag_event.sh                # 一键发送 /experiment/event 标记
-├── bags/                           # 按试次保存的 rosbag2 与打包日志
-└── models/                         # 离线训练导出的可部署模型产物
+│   ├── tag_event.sh                # 一键发送 /experiment/event 标记
+│   ├── sniff_serial.py             # 只读 STM32 串口嗅探器（绝不发控制帧，联调排错用）
+│   ├── verify_e2e_ros2.sh          # 5 步端到端自动验收脚本（采集/打点/韧性/回放）
+│   └── demo_onboard_live_inference.sh # 已训练模型在线故障注入与推理测速脚本
+├── bags/                           # 按试次保存的 rosbag2 与打包日志（含模拟样例 sim_sample_bag）
+├── models/                         # 离线训练导出的可部署模型产物
+└── LICENSE                         # MIT 开源协议
 ```
 
 ---
@@ -62,6 +67,16 @@ cd quadruped_anomaly_detection
 ./scripts/build.sh
 source /opt/ros/humble/setup.bash
 source install/setup.bash
+```
+
+> 若机载小电脑 `~/.local` 下安装了新版 `setuptools` / `numpy`，`build.sh` 已内置 `PYTHONNOUSERSITE=1` 自动隔离；运行 ROS 2 节点时同样建议加上 `PYTHONNOUSERSITE=1` 与独立 `ROS_DOMAIN_ID`（避免与比赛导航栈冲突）。
+
+### 1.5 真机联调前只读串口检查（可选）
+
+接入 STM32 前，可先用只读嗅探工具核对波特率、原始十六进制帧与 CRC-16（**严格只读，绝不向机器人发送任何字节**）：
+
+```bash
+python3 scripts/sniff_serial.py --port /dev/ttyUSB0 --baud 460800 --duration 10
 ```
 
 ### 2. 一键启动采集 + 占位推理 + 60 秒连续录制（模拟模式）
@@ -158,7 +173,7 @@ python3 offline/train_anomaly_model.py \
   --output models/posture_anomaly_v1.npz
 ```
 
-若真机数据尚未采集，可直接用内置变工况模拟数据一键跑通离线训练与评估：
+若真机数据尚未采集，可直接用内置变工况模拟数据一键跑通离线训练、指标评测与诊断曲线出图（先 `pip install -r offline/requirements.txt`）：
 
 ```bash
 python3 offline/train_anomaly_model.py --generate-demo-data --output models/posture_anomaly_v1.npz
@@ -167,7 +182,8 @@ python3 offline/evaluate_offline.py \
            bags/demo_offline/sim_fault_steering_sluggish_3kg \
            bags/demo_offline/sim_fault_com_instability_5kg \
   --artifact models/posture_anomaly_v1.npz \
-  --report-json bags/demo_offline/eval_report.json
+  --report-json bags/demo_offline/eval_report.json \
+  --plot-dir bags/demo_offline/plots
 ```
 
 ### 2. 部署训练好的模型到机载 `inference_node`
@@ -194,11 +210,14 @@ model_type:=custom custom_model_class:=my_models.tcn_detector:TcnAnomalyDetector
 
 ## 首版验收状态（模拟已通过 vs. 真机待验收）
 
-- **已通过测试（纯 Python 单元测试 & 变工况离线闭环）**：
+- **已通过测试（单元测试 + ROS 2 端到端验收 + 机载小电脑实测）**：
   - [x] STM32 帧编解码、CRC-16 错帧过滤、噪声重同步、丢帧计数、关节顺序重排与单位缩放；
-  - [x] 严格因果滑窗 `(L, D)` + 有效掩码 `mask`、缺帧/旧值识别与断流后自动重新预热；
+  - [x] 严格因果滑窗 `(L, D)` + 有效掩码 `mask`、异步通道 `last_true_update_stamp` 旧值冻结屏蔽、断流后自动重新预热；
   - [x] 占位模型显式标为 `UNLOADED / 未加载模型` 且禁止报警；
-  - [x] 变工况离线训练（0~5 kg 多步态）并在响应过慢、转向迟缓、重心不稳故障试次上完成量化评测。
+  - [x] `scripts/verify_e2e_ros2.sh` 5 步端到端自动验收通过（50 Hz 采集、`/experiment/event` 打点、强杀推理不断录、关雷达不断录、bag 回放复用同一推理节点）；
+  - [x] 机载 x86 小电脑（Ubuntu 22.04 + ROS 2 Humble）实测在线推理：`0.085 ms`/窗（`50×54`）、单节点约 `57 MB` 内存，动态注入响应过慢与重心不稳故障均秒级报警并自动恢复；
+  - [x] 变工况离线训练（0~5 kg 多步态）并在响应过慢、转向迟缓、重心不稳故障试次上完成量化评测（AUROC `0.95~0.99`，延迟 `0.12~0.20 s`）。
+  - 注：仓库内置的 `bags/sim_sample_bag/` 为轻量化 10 秒模拟样例包（减小 Git 体积）；按上方第 2 节命令即可一键录制 60 秒完整样例包。
 - **真机待验收项（待电控 STM32 与实体雷达接入后完成）**：
   - [ ] 与电控最终核对 [stm32_protocol_example.yaml](src/quadruped_onboard/config/stm32_protocol_example.yaml) 中的帧格式、字节序、坐标系符号与反馈电流单位；
   - [ ] 实体 STM32 串口 60 秒连续录制与真机 `rosbag2` 回放验证；

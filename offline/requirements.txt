@@ -1,0 +1,9 @@
+# Offline training & evaluation dependencies (no ROS 2 required on the dev PC)
+numpy>=1.21.0
+PyYAML>=5.4
+
+# Optional: needed only for `--plot-dir` visualization figures
+matplotlib>=3.5.0
+
+# Optional: needed only for running unit tests
+pytest>=6.2.0

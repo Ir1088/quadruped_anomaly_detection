@@ -171,9 +171,15 @@ def main() -> None:
         raise SystemExit('No normal trials provided. Pass --normal-trials <dir...> or --generate-demo-data.')
 
     feat_blocks: List[np.ndarray] = []
+    rate_estimates: List[float] = []
     trial_summaries = []
     for d in normal_dirs:
         trial = load_trial(d)
+        if trial.eval_times.size >= 2:
+            dts = np.diff(trial.eval_times)
+            pos_dts = dts[dts > 1e-6]
+            if pos_dts.size > 0:
+                rate_estimates.append(float(1.0 / np.median(pos_dts)))
         wins, msks, _ts, labels = slice_causal_windows(trial, window_length=args.window_length, stride=args.stride)
         normal_sel = labels == 0
         wins = wins[normal_sel]
@@ -199,6 +205,7 @@ def main() -> None:
         threshold_margin=args.margin,
     )
 
+    est_sample_rate_hz = float(np.median(rate_estimates)) if rate_estimates else 50.0
     out_path = Path(args.output).expanduser().resolve()
     out_path.parent.mkdir(parents=True, exist_ok=True)
     np.savez(
@@ -213,6 +220,7 @@ def main() -> None:
         threshold=fitted['threshold'],
         window_length=fitted['window_length'],
         num_features=fitted['num_features'],
+        sample_rate_hz=np.float32(est_sample_rate_hz),
     )
 
     meta = {
@@ -220,6 +228,7 @@ def main() -> None:
         'model_version': args.model_version,
         'trained_at_utc': datetime.now(timezone.utc).isoformat(),
         'window_length': int(args.window_length),
+        'sample_rate_hz': round(est_sample_rate_hz, 2),
         'num_input_channels': int(NUM_FEATURES),
         'input_feature_names': list(FEATURE_NAMES),
         'pca_dim': fitted['pca_dim'],
