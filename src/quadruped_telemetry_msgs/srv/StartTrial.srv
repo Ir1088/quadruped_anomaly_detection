@@ -1,0 +1,11 @@
+# Start recording a new trial (rosbag2 + manifest + packed offline log).
+string trial_id
+string gait_or_action
+float32 payload_kg
+string operating_condition
+string note
+---
+bool success
+string trial_id
+string trial_dir
+string message

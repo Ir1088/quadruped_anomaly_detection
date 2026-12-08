@@ -1,0 +1,92 @@
+# Onboard ROS 2 configuration for Quadruped Posture Anomaly Detection (v0.1.0)
+# Config version is automatically logged into each trial_manifest.json.
+
+stm32_telemetry_node:
+  ros__parameters:
+    # "mock": simulated variable-condition quadruped telemetry (same topics & message types)
+    # "serial": physical STM32 UART / USB-CDC telemetry stream
+    source_mode: "mock"
+    serial_port: "/dev/ttyUSB0"
+    baudrate: 460800
+    serial_poll_hz: 200.0
+    reconnect_interval_sec: 2.0
+
+    # Canonical 8-DOF joint naming and wire-slot mapping (index 0..7)
+    joint_names: ["FL_hip", "FL_knee", "FR_hip", "FR_knee", "RL_hip", "RL_knee", "RR_hip", "RR_knee"]
+    joint_wire_order: [0, 1, 2, 3, 4, 5, 6, 7]
+    joint_signs: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+
+    # Unit conversion scales into SI units (rad, rad/s, A, m/s^2)
+    joint_angle_scale: 1.0        # Set to 0.0174532925 if STM32 sends degrees
+    joint_velocity_scale: 1.0     # Set to 0.104719755 if STM32 sends RPM
+    current_scale: 1.0            # Set to 0.001 if STM32 sends mA (feedback current, NOT torque)
+    imu_angle_scale: 1.0
+    imu_gyro_scale: 1.0
+    imu_accel_scale: 1.0          # Set to 9.80665 if STM32 sends g
+    imu_axis_signs: [1.0, 1.0, 1.0]
+
+    base_frame_id: "base_link"
+    imu_frame_id: "imu_link"
+    clock_source: "stm32_tim"
+
+    # Link freshness & health status thresholds
+    stale_timeout_sec: 0.25
+    disconnect_timeout_sec: 1.0
+    status_rate_hz: 2.0
+    publish_standard_mirrors: true
+
+    # Mock simulator defaults (editable live via `ros2 param set`)
+    mock_rate_hz: 50.0
+    mock_seed: 42
+    mock_gait: "mixed"
+    mock_payload_kg: 2.0
+    mock_cmd_vx: 0.45
+    mock_cmd_vy: 0.0
+    mock_cmd_wz: 0.0
+    mock_fault_mode: "none"       # none | slow_response | steering_sluggish | com_instability | combined
+    mock_fault_severity: 0.0
+    mock_drop_rate: 0.0
+    mock_stale_joints: false
+
+trial_logger_node:
+  ros__parameters:
+    output_root: "bags"
+    source_mode: "mock"
+    config_version: "v0.1.0"
+    auto_start: false
+    default_trial_id: ""
+    default_gait_or_action: "mixed"
+    default_payload_kg: 2.0
+    default_operating_condition: "normal"
+    default_note: ""
+    max_duration_sec: 0.0
+    record_rosbag2: true
+    enable_lidar: false
+    lidar_topics: ["/livox/lidar", "/livox/imu"]
+    extra_topics: ["/robot/imu/raw", "/robot/joints/state"]
+    pack_rate_hz: 50.0
+    stale_timeout_sec: 0.25
+
+inference_node:
+  ros__parameters:
+    # Causal sliding window length L (50 steps @ 50 Hz = 1.0 s, matching pack_rate_hz)
+    window_length: 50
+    eval_rate_hz: 50.0
+    stale_timeout_sec: 0.25
+    gap_reset_sec: 0.75
+    min_valid_ratio: 0.6
+
+    # Model backend:
+    #   "placeholder" -> v1 default: explicitly "UNLOADED" / "未加载模型", alarm_active=False
+    #   "artifact"    -> deploy offline-trained model (.npz + .json)
+    #   "custom"      -> custom Python class "pkg.mod:ClassName" implementing predict(window, mask)
+    model_type: "placeholder"
+    artifact_path: ""
+    custom_model_class: ""
+    threshold_override: -1.0
+    alarm_debounce_count: 3
+
+    command_topic: "/robot/command"
+    joints_topic: "/robot/joints"
+    imu_topic: "/robot/imu"
+    output_topic: "/diagnostics/anomaly"

@@ -1,0 +1,23 @@
+# ROS 2 colcon build artifacts
+build/
+install/
+log/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Generated offline demo trials & future large recorded bags
+# Keep the lightweight verified sample bag (`bags/sim_sample_bag/`) tracked.
+bags/*
+!bags/sim_sample_bag/
+bags/*.log
+
+# Temporary files & IDE
+*.swp
+*.swo
+*~
+.DS_Store
+.vscode/

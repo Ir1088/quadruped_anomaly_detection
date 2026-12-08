@@ -1,0 +1,55 @@
+# STM32 <-> Onboard PC Telemetry Protocol Alignment Reference (v1)
+# Share this file with embedded/electrical engineers before connecting real hardware.
+
+protocol:
+  version: 1
+  endianness: "little-endian"
+  uart_recommended:
+    baudrate: 460800        # 115200 supports up to ~50 Hz; 460800/921600 supports 100-400 Hz
+    data_bits: 8
+    stop_bits: 1
+    parity: "none"
+  framing:
+    header_hex: "55 AA"
+    version_uint8: 1
+    payload_length_uint16: 194
+    checksum: "CRC-16/CCITT-FALSE (poly=0x1021, init=0xFFFF) over [version, payload_length, payload]"
+    tail_hex: "0D 0A"
+    total_frame_bytes: 203
+
+  coordinate_frame:
+    body_frame: "REP-103: +X forward, +Y left, +Z up"
+    imu_euler: "ZYX intrinsic (roll around +X, pitch around +Y, yaw around +Z), radians"
+    units:
+      angles: "rad"
+      angular_velocity: "rad/s"
+      linear_acceleration: "m/s^2"
+      feedback_current: "A (explicitly motor feedback current, NOT torque)"
+
+  joint_order:
+    - { index: 0, name: "FL_hip" }
+    - { index: 1, name: "FL_knee" }
+    - { index: 2, name: "FR_hip" }
+    - { index: 3, name: "FR_knee" }
+    - { index: 4, name: "RL_hip" }
+    - { index: 5, name: "RL_knee" }
+    - { index: 6, name: "RR_hip" }
+    - { index: 7, name: "RR_knee" }
+
+  payload_layout:
+    - { offset: 0,   type: "uint32",     name: "frame_seq",         desc: "Monotonic packet sequence counter" }
+    - { offset: 4,   type: "uint64",     name: "mcu_stamp_us",      desc: "STM32 hardware timer timestamp (microseconds)" }
+    - { offset: 12,  type: "uint8",      name: "mode",              desc: "0=IDLE,1=STAND,2=TROT,3=WALK,4=TURN,5=SQUAT,6=RECOVERY" }
+    - { offset: 13,  type: "uint8",      name: "action_id",         desc: "Discrete gait/action id" }
+    - { offset: 14,  type: "uint8",      name: "speed_level",       desc: "0=LOW,1=MEDIUM,2=HIGH" }
+    - { offset: 15,  type: "uint8",      name: "reserved",          desc: "Set to 0" }
+    - { offset: 16,  type: "float32[3]", name: "cmd_vel",           desc: "cmd_vx (m/s), cmd_vy (m/s), cmd_wz (rad/s)" }
+    - { offset: 28,  type: "float32[8]", name: "target_pos_rad",    desc: "8-joint target angles (rad)" }
+    - { offset: 60,  type: "float32[8]", name: "actual_pos_rad",    desc: "8-joint measured angles (rad)" }
+    - { offset: 92,  type: "float32[8]", name: "actual_vel_rad_s",  desc: "8-joint measured velocities (rad/s)" }
+    - { offset: 124, type: "float32[8]", name: "feedback_current_a", desc: "8-joint motor feedback currents (A)" }
+    - { offset: 156, type: "float32[3]", name: "imu_rpy_rad",       desc: "roll, pitch, yaw (rad)" }
+    - { offset: 168, type: "float32[3]", name: "imu_gyro_rad_s",    desc: "wx, wy, wz (rad/s)" }
+    - { offset: 180, type: "float32[3]", name: "imu_accel_m_s2",    desc: "ax, ay, az (m/s^2)" }
+    - { offset: 192, type: "uint8",      name: "joint_valid_bits",  desc: "Bit i=1 means joint i reading is valid" }
+    - { offset: 193, type: "uint8",      name: "channel_flags",     desc: "b0:cmd_new,b1:joints_new,b2:imu_new,b3:cmd_valid,b4:joints_valid,b5:imu_valid" }

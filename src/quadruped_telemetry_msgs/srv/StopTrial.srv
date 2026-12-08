@@ -1,0 +1,7 @@
+# Stop the active trial recording and finalize manifest & offline dataset pack.
+string note
+---
+bool success
+string trial_id
+string trial_dir
+string message
